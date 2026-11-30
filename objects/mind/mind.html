@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- A-Frame : moteur 3D ; MindAR : reconnaissance de l'image cible -->
+  <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
+
+  <style>
+    /* Panneau d'infos superposé à la caméra, caché tant que la carte n'est pas vue */
+    #info {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 10;
+      padding: 12px 16px; background: rgba(0,0,0,.65); color: #fff;
+      font-family: sans-serif; display: none;
+    }
+    #info h3 { margin: 0 0 4px; }
+  </style>
+</head>
+<body>
+
+<div id="info">
+  <h3 id="titre">Mécanisme excentrique / croix de Malte</h3>
+  <p id="texte">Touche une pièce pour voir son rôle.</p>
+</div>
+
+<script>
+/**
+ * Descriptions des pièces, indexées par le NOM DU NŒUD dans le GLB
+ * (visible dans l'Outliner de Blender). À remplacer par tes vrais noms.
+ */
+const PIECES = {
+  "EXCENTRIQUE":   "Transforme la rotation du moteur en mouvement excentré.",
+  "CROIX_DE_MALTE":"Convertit la rotation continue en rotation intermittente.",
+  "BATI_FONDERIE_AVEC_BRUT": "Bâti : supporte et positionne toutes les pièces.",
+  "61804-2rs":     "Roulement : guide l'arbre en rotation avec peu de frottement."
+};
+
+/**
+ * Composant « info-pieces » : au clic sur le modèle, remonte l'arbre
+ * de la pièce touchée jusqu'à trouver un nom connu dans PIECES,
+ * puis affiche ce nom et sa description dans le panneau HTML.
+ */
+AFRAME.registerComponent('info-pieces', {
+  init() {
+    this.el.addEventListener('click', evt => {
+      // objet THREE.js réellement touché par le rayon
+      let o = evt.detail.intersection.object;
+      // on remonte de parent en parent jusqu'à un nom reconnu
+      while (o) {
+        const cle = Object.keys(PIECES).find(k => o.name.toUpperCase().startsWith(k));
+        if (cle) {
+          document.getElementById('titre').textContent = cle;
+          document.getElementById('texte').textContent = PIECES[cle];
+          return;
+        }
+        o = o.parent;
+      }
+      // aucun nom connu : on affiche au moins le nom brut
+      document.getElementById('titre').textContent = evt.detail.intersection.object.name;
+    });
+  }
+});
+
+/**
+ * Affiche le panneau quand MindAR reconnaît la carte (targetFound)
+ * et le cache quand elle sort du champ (targetLost).
+ */
+window.addEventListener('DOMContentLoaded', () => {
+  const cible = document.getElementById('cible');
+  const info  = document.getElementById('info');
+  cible.addEventListener('targetFound', () => info.style.display = 'block');
+  cible.addEventListener('targetLost',  () => info.style.display = 'none');
+});
+</script>
+
+<!-- imageTargetSrc : fichier .mind généré depuis ta carte (compilateur MindAR en ligne) -->
+<a-scene mindar-image="imageTargetSrc: ./targets.mind;" embedded
+         vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
+
+  <a-assets>
+    <!-- Ton GLB exporté de Blender -->
+    <a-asset-item id="modele" src="./mecanisme.glb"></a-asset-item>
+  </a-assets>
+
+  <!-- Caméra + curseur souris/doigt : détecte les objets de classe « clickable » -->
+  <a-camera position="0 0 0" look-controls="enabled: false"
+            cursor="fuse: false; rayOrigin: mouse"
+            raycaster="objects: .clickable"></a-camera>
+
+  <!-- Tout ce qui est dans cette entité est ancré sur la carte -->
+  <a-entity id="cible" mindar-image-target="targetIndex: 0">
+    <!-- position : « 1.2 0 0 » = à droite de la carte (largeur de la carte = 1).
+         rotation : redresse l'axe vertical du modèle (Z en CAO) sur la normale de la carte.
+         scale : à ajuster pour que le modèle ait une taille raisonnable. -->
+    <a-entity class="clickable" gltf-model="#modele" info-pieces
+              position="1.2 0 0" rotation="90 0 0" scale="3 3 3"></a-entity>
+  </a-entity>
+</a-scene>
+
+</body>
+</html>
