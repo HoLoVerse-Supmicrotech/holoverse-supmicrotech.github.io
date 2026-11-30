@@ -4,14 +4,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <!-- A-Frame : moteur 3D ; MindAR : reconnaissance de l'image cible -->
+
+    <!-- A-Frame : moteur 3D ; MindAR : reconnaissance de l'image cible.
+       Ne pas ajouter les scripts d'AR.js : ils entrent en conflit avec MindAR. -->
     <script src="https://aframe.io/releases/1.5.0/aframe.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/mind-ar@1.2.5/dist/mindar-image-aframe.prod.js"></script>
 
     <style>
-        /* Panneau d'infos superposé à la caméra, caché tant que la carte n'est pas vue */
-        /* Supprime les marges et empêche le défilement de la page.
-   100dvh = hauteur réellement visible (barres du navigateur mobile exclues). */
+        /* Pas de marges, pas de défilement.
+       100dvh = hauteur réellement visible (barres du navigateur mobile exclues). */
         html,
         body {
             margin: 0;
@@ -19,6 +20,7 @@
             overflow: hidden;
         }
 
+        /* Panneau d'infos superposé à la caméra, caché tant que la carte n'est pas vue */
         #info {
             position: fixed;
             bottom: 0;
@@ -40,6 +42,7 @@
 
 <body>
 
+    <!-- Panneau de détails : titre + description de la pièce touchée -->
     <div id="info">
         <h3 id="titre">Mécanisme excentrique / croix de Malte</h3>
         <p id="texte">Touche une pièce pour voir son rôle.</p>
@@ -47,27 +50,30 @@
 
     <script>
         /**
-         * Descriptions des pièces, indexées par le NOM DU NŒUD dans le GLB
+         * Descriptions des pièces, indexées par le DÉBUT DU NOM DU NŒUD dans le GLB
          * (visible dans l'Outliner de Blender). À remplacer par tes vrais noms.
+         * Ex. "61804-2rs" correspond à 61804-2rs_001, 61804-2rs_002, etc.
          */
         const PIECES = {
             "EXCENTRIQUE": "Transforme la rotation du moteur en mouvement excentré.",
             "CROIX_DE_MALTE": "Convertit la rotation continue en rotation intermittente.",
             "BATI_FONDERIE_AVEC_BRUT": "Bâti : supporte et positionne toutes les pièces.",
-            "61804-2rs": "Roulement : guide l'arbre en rotation avec peu de frottement."
+            "61804-2RS": "Roulement : guide l'arbre en rotation avec peu de frottement."
         };
 
         /**
-         * Composant « info-pieces » : au clic sur le modèle, remonte l'arbre
-         * de la pièce touchée jusqu'à trouver un nom connu dans PIECES,
-         * puis affiche ce nom et sa description dans le panneau HTML.
+         * Composant « info-pieces » : au clic sur le modèle, remonte l'arbre de la
+         * pièce touchée jusqu'à trouver un nom connu dans PIECES, puis affiche
+         * ce nom et sa description dans le panneau HTML.
          */
         AFRAME.registerComponent('info-pieces', {
             init() {
                 this.el.addEventListener('click', evt => {
-                    // objet THREE.js réellement touché par le rayon
-                    let o = evt.detail.intersection.object;
-                    // on remonte de parent en parent jusqu'à un nom reconnu
+                    // Objet THREE.js réellement touché par le rayon
+                    const touche = evt.detail.intersection.object;
+                    let o = touche;
+
+                    // On remonte de parent en parent jusqu'à un nom reconnu
                     while (o) {
                         const cle = Object.keys(PIECES).find(k => o.name.toUpperCase().startsWith(k));
                         if (cle) {
@@ -77,52 +83,71 @@
                         }
                         o = o.parent;
                     }
-                    // aucun nom connu : on affiche au moins le nom brut
-                    document.getElementById('titre').textContent = evt.detail.intersection.object.name;
+
+                    // Aucun nom connu : on affiche au moins le nom brut (utile pour compléter PIECES)
+                    document.getElementById('titre').textContent = touche.name;
                 });
             }
         });
-
-        /**
-         * Affiche le panneau quand MindAR reconnaît la carte (targetFound)
-         * et le cache quand elle sort du champ (targetLost).
-         */
-        window.addEventListener('DOMContentLoaded', () => {
-            const cible = document.getElementById('cible');
-            const info = document.getElementById('info');
-            cible.addEventListener('targetFound', () => info.style.display = 'block');
-            cible.addEventListener('targetLost', () => info.style.display = 'none');
-        });
     </script>
 
-    <!-- Avant : <a-scene mindar-image="..." embedded ...>
-     Après : sans « embedded », la scène occupe tout l'écran du téléphone. -->
+    <!-- Scène MindAR (sans « embedded » : plein écran sur téléphone).
+       imageTargetSrc : chemin vers le .mind, depuis l'emplacement de CETTE page.
+         - page dans un sous-dossier, shared/ à la racine  -> ../shared/logo.mind
+         - page à la racine, à côté de shared/             -> ./shared/logo.mind
+       Pas de <a-assets> : il bloquerait le démarrage de la scène tant que le GLB
+       n'est pas entièrement téléchargé. Le GLB est chargé directement par l'entité.
+       dracoDecoderPath : nécessaire seulement si le GLB a été exporté avec la
+       compression Draco ; sinon il est simplement ignoré. -->
     <a-scene mindar-image="imageTargetSrc: ../shared/logo.mind;" vr-mode-ui="enabled: false"
-        device-orientation-permission-ui="enabled: false">
-        <!-- imageTargetSrc : fichier .mind généré depuis ta carte (compilateur MindAR en ligne) --><!-- 
-<a-scene mindar-image="imageTargetSrc: ../../shared/logo.mind;" embedded
-         vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false"> -->
+        device-orientation-permission-ui="enabled: false"
+        gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.6/">
 
-        <a-assets>
-            <!-- Ton GLB exporté de Blender -->
-            <a-asset-item id="modele" src="./mecanisme.glb"></a-asset-item>
-        </a-assets>
-
-        <!-- Caméra + curseur souris/doigt : détecte les objets de classe « clickable » -->
+        <!-- Caméra : le mouvement est géré par MindAR.
+         cursor + raycaster : détectent les objets de classe « clickable » au toucher. -->
         <a-camera position="0 0 0" look-controls="enabled: false" cursor="fuse: false; rayOrigin: mouse"
             raycaster="objects: .clickable"></a-camera>
 
+        <!-- Tout ce qui est dans cette entité est ancré sur la carte reconnue -->
         <a-entity id="cible" mindar-image-target="targetIndex: 0">
-            <!-- Boîte témoin rouge, au centre de la carte : si tu la vois, l'ancrage fonctionne -->
+
+            <!-- Boîte témoin rouge au centre de la carte : si elle apparaît, l'ancrage
+           fonctionne. À supprimer quand tout marche. -->
             <a-box color="red" position="0 0 0.05" scale="0.1 0.1 0.1"></a-box>
 
-            <!-- Modèle : position 0 0 0 = centre de la carte ; scale 1 puis on ajuste.
-       Trop petit : augmente (2, 5, 10). Trop grand : réduis (0.1, 0.01).
-       Un modèle CAO en mm peut valoir 100 à 300 unités de large : essaie 0.005. -->
-            <a-entity class="clickable" gltf-model="url(./mecanisme.glb)" info-pieces position="0 0 0" rotation="90 0 0"
-                scale="0.005 0.005 0.005"></a-entity>
+            <!-- Ton mécanisme éclaté.
+           gltf-model="url(./mecanisme.glb)" : chemin du GLB depuis cette page.
+           position : 0 0 0 = centre de la carte (largeur de la carte = 1 unité).
+           rotation : 90 0 0 redresse l'axe vertical du modèle sur la normale de la carte.
+           scale : à ajuster (0.0005, 0.005, 0.02, 0.1, 1...) jusqu'à voir le modèle.
+                   Un modèle en mm fait souvent 100 à 300 unités de large. -->
+            <a-entity id="meca" class="clickable" gltf-model="url(./mecanisme.glb)" info-pieces position="0 0 0"
+                rotation="90 0 0" scale="0.005 0.005 0.005"></a-entity>
         </a-entity>
     </a-scene>
+
+    <script>
+        /**
+         * Quand MindAR reconnaît la carte (targetFound), on affiche le panneau ;
+         * quand elle sort du champ (targetLost), on le cache.
+         * Les scripts sont placés après la scène : les éléments existent déjà.
+         */
+        const cible = document.getElementById('cible');
+        const info = document.getElementById('info');
+        cible.addEventListener('targetFound', () => info.style.display = 'block');
+        cible.addEventListener('targetLost', () => info.style.display = 'none');
+
+        /**
+         * DIAGNOSTIC TEMPORAIRE (à supprimer quand tout fonctionne) :
+         * écrit dans le panneau l'état du GLB.
+         *  - model-loaded : GLB lu avec succès (si invisible : problème d'échelle)
+         *  - model-error  : GLB introuvable ou illisible (chemin, casse, compression)
+         */
+        const meca = document.getElementById('meca');
+        const dire = m => document.getElementById('texte').textContent = m;
+        meca.addEventListener('model-loaded', () => dire('Modèle chargé'));
+        meca.addEventListener('model-error', () => dire('ERREUR : GLB introuvable ou illisible'));
+    </script>
 
 </body>
 
